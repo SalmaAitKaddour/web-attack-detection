@@ -10,6 +10,16 @@ BASE = "http://127.0.0.1:8080"
 RUN = uuid.uuid4().hex[:6]
 TIMEOUT = 10
 
+HARD_NORMALS = [
+    "select a gift card", "union jack mug", "order by price", "drop shipping",
+    "where to buy juice", "delete my account", "insert coin sticker",
+    "or maybe apple", "and banana", "from germany", "table cloth",
+    "update on my order", "like new t-shirt", "limit one per customer",
+    "o'reilly mug", "it's a juice", "don't panic sticker", "rock 'n' roll mug",
+    "5 -- 10 euros", "juice; apple", "100% natural", "fruit #1", "a = b",
+    "1 = 1 juice", "--help", "/* sale */", "select_all", "null",
+]
+
 SEARCHES = [
     "apple", "juice", "banana", "lemon", "orange", "carrot", "melon",
     "Apple Juice", "GIFT CARD", "t-shirt", "mug", "sticker", "café",
@@ -23,6 +33,34 @@ NAMES = ["salma", "youssef", "amine", "sara", "karim", "imane", "omar",
 PASSWORDS = ["Passw0rd!{i}", "Mon-Mot2Passe#{i}", "azerty_{i}!A",
              "It's-Mine{i}$", "P@ss w0rd {i}", "Résumé{i}&Co"]
 
+SQL_WORDS = ["select", "union", "order by", "drop", "delete", "insert",
+             "update", "where", "from", "table", "and", "or", "like",
+             "limit", "null", "having", "join", "create", "alter", "exec"]
+
+
+def hard_normal_term(words):
+    w = random.choice(words)
+    k = random.choice(SQL_WORDS)
+    forms = [
+        f"{k} {w}",                      # select apple
+        f"{w} {k}",                      # juice union
+        f"{k} {w} {random.choice(words)}",
+        f"{w}'s {k}",                    # apple's select
+        f"o'{w}",                        # o'banana
+        f"{w}; {random.choice(words)}",
+        f"{random.randint(1, 99)} {k} {w}",
+        f"{w} -- {random.randint(1, 50)} euros",
+        f"{k.upper()} {w}",
+        f"{w} # {random.randint(1, 20)}",
+    ]
+    return random.choice(forms)
+
+def hard_normal_searches(s, words, n=4):
+    terms = {random.choice(HARD_NORMALS) if random.random() < 0.2
+             else hard_normal_term(words) for _ in range(n)}
+    for term in terms:
+        call(s, "GET", "/rest/products/search", "search_hard", params={"q": term})
+        time.sleep(random.uniform(0.05, 0.3))
 
 def identity(i):
     name = random.choice(NAMES)
@@ -113,7 +151,7 @@ def one_user(i):
                 else random.choice(SEARCHES))
         call(s, "GET", "/rest/products/search", "search", params={"q": term})
         time.sleep(random.uniform(0.05, 0.3))
-
+    hard_normal_searches(s, words)
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
