@@ -22,3 +22,4 @@ mlruns/
 data/processed/*
 !data/processed/train.csv
 !data/processed/val.csv
+!data/juiceshop_lab/test_v1.csv

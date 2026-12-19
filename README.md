@@ -7,6 +7,7 @@ This repository is part of the project *Machine Learning for Web Attack Detectio
 > **Scope of this README:** it documents the data preparation and DistilBERT work, the exported model files, and how to test the model locally in VS Code. It also situates this work in the overall group project. It does not claim that the FastAPI service, Juice Shop final evaluation, or live monitoring are completed by this contribution.
 
 ---
+> **Mise à jour (modèle complet) :** le modèle a été ré-entraîné en mode complet sur CSIC (3 époques, `max_len` 256, seuil ≈ 0,21, F1 validation 0,9987). Voir `reports/distilbert/inference_config.json` et `rapport_resultats.md`. Les exemples de prédiction et le statut ci-dessous datent du run QUICK et seront mis à jour après relance.
 
 ## 1. My contribution: data preparation and DistilBERT
 
@@ -498,4 +499,14 @@ The local test output confirms that the model ran on `cpu`. CPU execution is sup
 
 ---
 `Télécharger le dossier et le placer dans models/distilbert/:`https://drive.google.com/drive/folders/15NB2rJ12Yyxt6JP4fYxRQm0njMO32Fdr?usp=sharing
+
+## 13. Lab Juice Shop (collecte du jeu de test)
+
+- Le lab est local et isolé : conteneur OWASP Juice Shop derrière un proxy nginx (Docker).
+- Les requêtes de collecte et d'attaque passent **toujours par le proxy nginx** : `http://127.0.0.1:8080`.
+- Le port 3000 (Juice Shop direct) ne produit ni logs ni étiquettes : ne pas l'utiliser pour la collecte.
+- Les étiquettes (`0` normal, `1` injection) viennent des en-têtes `X-Label`, `X-Scenario`, `X-Run`, jamais de la réponse du serveur.
+- Jeu de test figé : `data/juiceshop_lab/test_v1.csv` (6 850 lignes, 731 injections). Détails, empreinte SHA-256 et limites : voir `data/README.md`.
+- Aucun test n'est fait contre un système tiers.
+
 **End of README — DistilBERT data preparation, fine-tuning, export, and local testing.**
