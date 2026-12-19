@@ -13,6 +13,7 @@ data/juiceshop_lab/*
 !data/juiceshop_lab/.gitkeep
 models/*
 !models/.gitkeep
+!models/*.dvc
 mlruns/
 *.pt
 *.pkl
