@@ -53,6 +53,8 @@ Ces scores serviront uniquement à mesurer l'écart de domaine (hypothèse H1). 
 - Le dossier DistilBERT du Drive (`distilbert_sqli_full`) n'a pas été comparé par empreinte au fichier local ci-dessus.
 - `models/logreg_baseline.joblib` est versionné dans Git, contrairement à la règle d'équipe n°4.
 
+- Historique du tag : un premier commit de gel (8024efa, 19/12/2026 15:23, uniquement model_freeze.md) a été remplacé par le commit du tag actuel, après correction du seuil de la LogReg (0,5009), ajout de la section Environnement et de final_eval.py. Aucun résultat sur test_v1 n'avait été produit entre les deux.
+
 ## 6. Étapes suivantes
 
 1. Commit de ce fichier et de `src/evaluation/final_eval.py`, puis tag `v1-freeze`.
