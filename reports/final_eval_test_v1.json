@@ -1,0 +1,47 @@
+{
+  "logreg": {
+    "n": 6850,
+    "precision": 0.16172566371681416,
+    "recall": 1.0,
+    "f1": 0.2784231574938107,
+    "accuracy": 0.44686131386861316,
+    "false_positive_rate": 0.6192188266056545,
+    "tn": 2330,
+    "fp": 3789,
+    "fn": 0,
+    "tp": 731,
+    "roc_auc": 0.9714895341794939,
+    "threshold": 0.5008989155899906,
+    "dataset": "juiceshop_test_v1"
+  },
+  "random_forest": {
+    "n": 6850,
+    "precision": 0.37295918367346936,
+    "recall": 1.0,
+    "f1": 0.5432924563359346,
+    "accuracy": 0.8205839416058394,
+    "false_positive_rate": 0.20084981206079425,
+    "tn": 4890,
+    "fp": 1229,
+    "fn": 0,
+    "tp": 731,
+    "roc_auc": 0.9871566865020236,
+    "threshold": 0.5920564865853702,
+    "dataset": "juiceshop_test_v1"
+  },
+  "distilbert": {
+    "n": 6850,
+    "precision": 0.12658008658008657,
+    "recall": 1.0,
+    "f1": 0.22471564709498923,
+    "accuracy": 0.26364963503649635,
+    "false_positive_rate": 0.82431769897042,
+    "tn": 1075,
+    "fp": 5044,
+    "fn": 0,
+    "tp": 731,
+    "roc_auc": 0.9975981385154311,
+    "threshold": 0.20999999999999996,
+    "dataset": "juiceshop_test_v1"
+  }
+}
