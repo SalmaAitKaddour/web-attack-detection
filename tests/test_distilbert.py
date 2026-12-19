@@ -102,6 +102,8 @@ def predict(text: str) -> dict:
         for key, value in inputs.items()
     }
 
+    inputs.pop("token_type_ids", None)
+
     outputs = model(**inputs)
 
     probabilities = torch.softmax(
