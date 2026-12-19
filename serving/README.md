@@ -59,9 +59,42 @@ MODEL_PATH=/chemin/vers/random_forest.joblib pytest tests/test_api.py
 
 Sans modèle gelé accessible, les tests dépendant du modèle sont ignorés (`skip`).
 
-## Docker (étape suivante)
+## Docker
 
-L'image doit recevoir le modèle gelé (copie dans `models/` avant le build, ou
-volume monté + variable `MODEL_PATH`). Le `Dockerfile` actuel installe tout
-`requirements.txt` (torch, transformers...) : à alléger pour ne garder que le
-nécessaire à l'API.
+### Prérequis
+
+- le fichier `models/random_forest.joblib` doit être le modèle gelé (SHA-256
+  `BD3D56D3…196D17`). Il est ignoré par Git mais inclus dans l'image ; son
+  empreinte et son chargement sont vérifiés pendant le build (le build échoue
+  si le mauvais modèle est présent) ;
+- un accès au démon Docker (utilisateur dans le groupe `docker`).
+
+### Construire et lancer
+
+Depuis la racine du dépôt :
+
+```bash
+docker build -f serving/Dockerfile -t web-attack-api:v1-freeze .
+docker run --rm -p 8000:8000 web-attack-api:v1-freeze
+curl http://127.0.0.1:8000/health
+```
+
+L'image :
+
+- part de `python:3.11-slim` + `serving/requirements.txt` (dépendances de l'API
+  uniquement, pas `torch` ni `transformers`) ;
+- ne copie que le code utile à l'inférence (`src/features`,
+  `src/preprocessing`, `serving/app`) et le modèle gelé ;
+- tourne avec un utilisateur non-root (`appuser`) ;
+- expose le port 8000 et déclare un `HEALTHCHECK` sur `/health`.
+
+Le `HEALTHCHECK` peut être testé par `docker inspect --format '{{.State.Health.Status}}' <conteneur>`.
+
+Pour utiliser un autre emplacement du modèle gelé sans reconstruire :
+
+```bash
+docker run --rm -p 8000:8000 \
+  -v /chemin/vers/le/modele:/frozen:ro \
+  -e MODEL_PATH=/frozen/random_forest.joblib \
+  web-attack-api:v1-freeze
+```

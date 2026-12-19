@@ -1,0 +1,17 @@
+# Contexte de build Docker minimal (construire depuis la racine du dépôt).
+.git
+.gitignore
+.venv
+mlruns
+data
+notebooks
+reports
+lab
+monitoring
+tests
+.dvc
+**/__pycache__
+**/*.pyc
+*.log
+models/*
+!models/random_forest.joblib
