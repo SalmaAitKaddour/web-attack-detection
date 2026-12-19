@@ -18,3 +18,7 @@ mlruns/
 *.pkl
 *.joblib
 *.log
+!data/processed/
+data/processed/*
+!data/processed/train.csv
+!data/processed/val.csv
