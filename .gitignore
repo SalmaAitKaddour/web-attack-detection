@@ -18,3 +18,6 @@ mlruns/
 *.pkl
 *.joblib
 *.log
+
+# suivi personnel des générateurs de trafic (M4 - Mouad)
+lab/generators/*.csv
