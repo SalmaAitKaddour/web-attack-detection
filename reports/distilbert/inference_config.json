@@ -1,0 +1,49 @@
+{
+  "model": "distilbert-base-uncased",
+  "max_len": 256,
+  "threshold": 0.20999999999999996,
+  "id2label": {
+    "0": "normal",
+    "1": "injection"
+  },
+  "mode": "full",
+  "n_train": 10676,
+  "n_val": 2669,
+  "epochs": 3,
+  "lr": 2e-05,
+  "batch": 32,
+  "class_weights": {
+    "0": 0.691898898250162,
+    "1": 1.8027693346842284
+  },
+  "train_minutes": 2.25,
+  "train_file": "train.csv",
+  "val_metrics_at_0.5": {
+    "threshold": 0.5,
+    "accuracy": 0.9992506556762832,
+    "precision": 0.9973045822102425,
+    "recall": 1.0,
+    "f1": 0.9986504723346828,
+    "roc_auc": 0.9999971978199038,
+    "pr_auc": 0.9999927101714591
+  },
+  "val_metrics_at_threshold": {
+    "threshold": 0.20999999999999996,
+    "accuracy": 0.9992506556762832,
+    "precision": 0.9973045822102425,
+    "recall": 1.0,
+    "f1": 0.9986504723346828,
+    "roc_auc": 0.9999971978199038,
+    "pr_auc": 0.9999927101714591
+  },
+  "baseline_logreg_val": {
+    "threshold": 0.5,
+    "accuracy": 0.9677781940801798,
+    "precision": 1.0,
+    "recall": 0.8837837837837837,
+    "f1": 0.9383070301291249,
+    "roc_auc": 0.9976482703543357,
+    "pr_auc": 0.9958035899024213
+  },
+  "latency_ms_per_request": 24.95
+}
