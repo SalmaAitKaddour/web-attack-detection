@@ -497,5 +497,5 @@ The local test output confirms that the model ran on `cpu`. CPU execution is sup
 | FastAPI, live lab, monitoring | Wider group-project components; not established by the local DistilBERT tests documented here. |
 
 ---
-
+`Télécharger le dossier et le placer dans models/distilbert/:`https://drive.google.com/drive/folders/15NB2rJ12Yyxt6JP4fYxRQm0njMO32Fdr?usp=sharing
 **End of README — DistilBERT data preparation, fine-tuning, export, and local testing.**
