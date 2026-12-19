@@ -87,10 +87,14 @@ class LogRegDetector:
 
 
 def main():
+    # Import sous le nom "src.models.baseline_logreg" (et non __main__) : sinon le .joblib
+    # ne peut pas être rechargé depuis l'API ou un notebook.
+    from src.models.baseline_logreg import LogRegDetector as Detector
+
     train = pd.read_csv(OUT_DIR / "train.csv")
     val = pd.read_csv(OUT_DIR / "val.csv")
 
-    model = LogRegDetector().fit(train["text"], train["label"])
+    model = Detector().fit(train["text"], train["label"])
 
     # 1) Évaluation avec le seuil par défaut 0.5
     val_score = model.predict_proba(val["text"])
