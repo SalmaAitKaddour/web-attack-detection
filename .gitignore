@@ -28,3 +28,6 @@ data/processed/*
 !data/processed/train.csv
 !data/processed/val.csv
 !data/juiceshop_lab/test_v1.csv
+data/processed_rf_v2/
+models/candidates/
+reports/rf_v2/

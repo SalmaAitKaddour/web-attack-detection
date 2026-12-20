@@ -132,3 +132,51 @@ python -m monitoring.drift_check \
 Le script calcule le taux d'alertes, la distribution des scores et des
 latences, puis PSI et KS par rapport à la référence. Codes retour : `0` OK ou
 avertissement, `1` alerte dérive, `2` aucune donnée exploitable.
+
+## Batch, feedback et sécurité
+
+- `POST /predict/batch` : `{"items": [<PredictRequest>, ...]}` (1 à 256 éléments).
+  Réponse : `{"n": ..., "results": [PredictResponse, ...]}`. Chaque élément est
+  journalisé avec `batch_index`.
+- `POST /feedback` : `{"request_id": "...", "true_label": 0|1}` associe un label
+  terrain à une prédiction déjà journalisée (fichier `FEEDBACK_LOG_PATH`,
+  défaut `monitoring/logs/feedback.jsonl`, `""` pour désactiver).
+- `GET /health` expose aussi `model_source` (`file` ou `mlflow`) et
+  `model_version` (version MLflow si chargée depuis le registry).
+
+### Variables d'environnement
+
+| Variable | Effet |
+|---|---|
+| `MODEL_PATH` | Chemin du `random_forest.joblib` gelé (défaut `models/random_forest.joblib`) |
+| `MODEL_SOURCE` | `file` (défaut) ou `mlflow` : tente le Model Registry puis bascule sur le fichier |
+| `MLFLOW_TRACKING_URI` | URI de tracking MLflow (défaut : configuration MLflow locale) |
+| `MLFLOW_MODEL_NAME` / `MLFLOW_MODEL_ALIAS` | Défauts `web-attack-random-forest` / `v1-freeze` |
+| `PREDICTION_LOG_PATH` | Journal JSONL des prédictions (`""` désactive) |
+| `FEEDBACK_LOG_PATH` | Journal JSONL des labels terrain (`""` désactive) |
+| `API_KEY` | Si défini, exige l'en-tête `X-API-Key` sur `/predict`, `/predict/batch`, `/feedback` |
+| `RATE_LIMIT_PER_MINUTE` | Limite en mémoire par IP sur les endpoints de prédiction/feedback |
+| `CORS_ORIGINS` | Origines autorisées séparées par des virgules |
+
+Le chargement depuis MLflow (`MODEL_SOURCE=mlflow`) nécessite le paquet
+`mlflow` (non inclus dans l'image API minimale) et vérifie le tag de version
+`model_sha256` par rapport au gel `v1-freeze` avant de charger le modèle.
+En cas d'échec, l'API tente le fichier `MODEL_PATH` (fallback).
+
+## Stack Docker complète (API + monitoring)
+
+Depuis la racine du dépôt :
+
+```bash
+docker compose up --build
+# API        : http://127.0.0.1:8000/
+# Dashboard  : http://127.0.0.1:8501/
+```
+
+Services :
+- `api` : image `serving/Dockerfile`, volume nommé `monitoring_logs` pour
+  persister `predictions.jsonl` et `feedback.jsonl` ;
+- `monitoring` : dashboard HTML (thème clair) régénéré à chaque requête ;
+- `drift-check` : vérification périodique PSI/KS (intervalle
+  `CHECK_INTERVAL_SECONDS`, défaut 900 s) et POST vers `WEBHOOK_URL` si le
+  statut est `alert`.

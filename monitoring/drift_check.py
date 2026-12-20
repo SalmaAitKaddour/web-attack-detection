@@ -18,6 +18,7 @@ import argparse
 import csv
 import json
 import sys
+import urllib.request
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
@@ -242,6 +243,24 @@ def build_report(
     return report
 
 
+def send_webhook(url: str, report: dict[str, Any], timeout: float = 5.0) -> bool:
+    """POST le rapport JSON vers un webhook (alerte) ; n'interrompt jamais le script."""
+    payload = json.dumps(report, ensure_ascii=False).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status = getattr(response, "status", 200)
+            return 200 <= int(status) < 300
+    except Exception as exc:  # réseau/webhook indisponible -> avertissement seulement
+        print(f"Avertissement : webhook non envoyé ({exc})", file=sys.stderr)
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log", type=Path, default=DEFAULT_LOG, help="Journal JSONL des prédictions.")
@@ -252,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Colonne de probabilité si la référence est un CSV (défaut : random_forest_proba).",
     )
     parser.add_argument("--out", type=Path, default=None, help="Écrire le rapport JSON dans ce fichier.")
+    parser.add_argument("--webhook-url", default=None, help="URL appelée en POST JSON si dérive (alert).")
     parser.add_argument("--psi-warn", type=float, default=PSI_WARN)
     parser.add_argument("--psi-alert", type=float, default=PSI_ALERT)
     parser.add_argument("--ks-warn", type=float, default=KS_WARN)
@@ -281,6 +301,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     drift = report.get("drift")
     if drift and drift.get("status") == "alert":
+        if args.webhook_url:
+            send_webhook(args.webhook_url, report)
         return 1
     return 0
 

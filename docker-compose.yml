@@ -1,0 +1,72 @@
+# Stack Random Forest gelé v1-freeze :
+#   - api         : FastAPI (/health, /predict, /predict/batch, /feedback)
+#   - monitoring  : dashboard HTML sur http://127.0.0.1:8501/
+#   - drift-check : vérification périodique PSI/KS (+ webhook optionnel)
+# Les logs de prédiction/feedback sont persistés dans le volume monitoring_logs.
+#
+# Prérequis : models/random_forest.joblib (gel v1-freeze) présent localement.
+# Lancer : docker compose up --build
+services:
+  api:
+    build:
+      context: .
+      dockerfile: serving/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      PREDICTION_LOG_PATH: ${PREDICTION_LOG_PATH:-/app/monitoring/logs/predictions.jsonl}
+      FEEDBACK_LOG_PATH: ${FEEDBACK_LOG_PATH:-/app/monitoring/logs/feedback.jsonl}
+      MODEL_SOURCE: ${MODEL_SOURCE:-file}
+      MODEL_PATH: /app/models/random_forest.joblib
+      API_KEY: ${API_KEY:-}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    volumes:
+      - monitoring_logs:/app/monitoring/logs
+    restart: unless-stopped
+
+  monitoring:
+    build:
+      context: .
+      dockerfile: monitoring/Dockerfile
+    ports:
+      - "8501:8501"
+    volumes:
+      - monitoring_logs:/app/monitoring/logs:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  drift-check:
+    build:
+      context: .
+      dockerfile: monitoring/Dockerfile
+    environment:
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      CHECK_INTERVAL_SECONDS: ${CHECK_INTERVAL_SECONDS:-900}
+    command: >
+      sh -c 'while true; do
+        if [ -n "$$WEBHOOK_URL" ]; then
+          python -m monitoring.drift_check
+          --log /app/monitoring/logs/predictions.jsonl
+          --reference /app/reports/final_eval_test_v1_predictions.csv
+          --reference-column random_forest_proba
+          --out /tmp/drift_report.json
+          --webhook-url "$$WEBHOOK_URL";
+        else
+          python -m monitoring.drift_check
+          --log /app/monitoring/logs/predictions.jsonl
+          --reference /app/reports/final_eval_test_v1_predictions.csv
+          --reference-column random_forest_proba
+          --out /tmp/drift_report.json;
+        fi;
+        sleep "$$CHECK_INTERVAL_SECONDS";
+      done'
+    volumes:
+      - monitoring_logs:/app/monitoring/logs:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  monitoring_logs:

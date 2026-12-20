@@ -72,3 +72,47 @@ def test_main_exit_codes(tmp_path: Path) -> None:
     report = json.loads(out.read_text(encoding="utf-8"))
     assert report["summary"]["n"] == 1
     assert report["drift"] is None
+
+
+def test_webhook_called_only_on_alert(tmp_path: Path, monkeypatch) -> None:
+    calls: list = []
+
+    class _Resp:
+        status = 204
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(request, timeout=5):
+        calls.append(request)
+        return _Resp()
+
+    monkeypatch.setattr(dc.urllib.request, "urlopen", fake_urlopen)
+    ref = tmp_path / "ref.csv"
+    ref.write_text("random_forest_proba\n0.1\n0.1\n0.1\n", encoding="utf-8")
+    log_alert = tmp_path / "alert.jsonl"
+    _write_jsonl(log_alert, [{"score": 0.95, "label": 1}])
+    assert dc.main(
+        [
+            "--log", str(log_alert),
+            "--reference", str(ref),
+            "--reference-column", "random_forest_proba",
+            "--webhook-url", "http://example.invalid/hook",
+        ]
+    ) == 1
+    assert len(calls) == 1
+
+    log_ok = tmp_path / "ok.jsonl"
+    _write_jsonl(log_ok, [{"score": 0.1, "label": 0}])
+    assert dc.main(
+        [
+            "--log", str(log_ok),
+            "--reference", str(ref),
+            "--reference-column", "random_forest_proba",
+            "--webhook-url", "http://example.invalid/hook",
+        ]
+    ) == 0
+    assert len(calls) == 1

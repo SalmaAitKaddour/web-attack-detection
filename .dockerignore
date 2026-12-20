@@ -5,9 +5,13 @@
 mlruns
 data
 notebooks
-reports
+reports/*
+!reports/final_eval_test_v1_predictions.csv
 lab
-monitoring
+monitoring/*
+!monitoring/drift_check.py
+!monitoring/dashboard.py
+!monitoring/feedback_eval.py
 tests
 .dvc
 **/__pycache__

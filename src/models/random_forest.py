@@ -16,6 +16,7 @@ Le jeu Juice Shop n'est jamais utilisé pour entraîner ni pour choisir le seuil
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 
 import joblib
@@ -44,6 +45,22 @@ MAX_FEATURES = "sqrt"
 
 MODEL_PATH = ROOT / "models" / "random_forest.joblib"
 TEST_CSV = ROOT / "data" / "juiceshop_lab" / "test_v1.csv"
+# Empreinte de l'artefact gelé v1-freeze (voir reports/model_freeze.md).
+FROZEN_RF_SHA256 = "BD3D56D3E7A2D11FD7E5DD73A9CEE0672D68ECF2AB1AC6CA5133A8AADA196D17"
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest().upper()
+
+
+def is_frozen_artifact(path: Path) -> bool:
+    """True si ``path`` correspond exactement au Random Forest gelé v1-freeze."""
+    path = Path(path)
+    return path.is_file() and sha256_file(path) == FROZEN_RF_SHA256
 
 
 class RandomForestDetector:
@@ -116,10 +133,25 @@ class RandomForestDetector:
         pairs = zip(self.feature_names_, self.clf.feature_importances_)
         return sorted(((str(n), float(v)) for n, v in pairs), key=lambda kv: kv[1], reverse=True)
 
-    def save(self, path: Path = MODEL_PATH, threshold: float = 0.5) -> Path:
-        """Sérialise le classifieur, le seuil figé et l'ordre des features avec joblib."""
+    def save(
+        self,
+        path: Path = MODEL_PATH,
+        threshold: float = 0.5,
+        allow_frozen_overwrite: bool = False,
+    ) -> Path:
+        """Sérialise le classifieur, le seuil figé et l'ordre des features avec joblib.
+
+        Refuse d'écraser l'artefact gelé ``v1-freeze`` sans autorisation explicite.
+        """
         self._check_fitted()
         path = Path(path)
+        if is_frozen_artifact(path) and not allow_frozen_overwrite:
+            raise RuntimeError(
+                "Refus d'écraser l'artefact gelé Random Forest v1-freeze "
+                f"({path}, SHA-256 {FROZEN_RF_SHA256}).\n"
+                "Utiliser --output vers un autre chemin, ou --allow-frozen-overwrite "
+                "(procédure v2 uniquement)."
+            )
         path.parent.mkdir(parents=True, exist_ok=True)
         artifact = {
             "clf": self.clf,
@@ -193,21 +225,50 @@ def evaluate_juiceshop(
 
 def save_feature_importances(
     model: RandomForestDetector,
-    path: Path = REPORT_DIR / "rf_feature_importances.csv",
+    path: Path | None = None,
 ) -> None:
-    path = Path(path)
+    path = Path(path) if path is not None else REPORT_DIR / "rf_feature_importances.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(model.feature_importances(), columns=["feature", "importance"]).to_csv(
         path, index=False
     )
 
 
-def main(test_csv: Path = TEST_CSV, skip_test: bool = False) -> dict:
-    """Entraîne le RF, évalue sur validation CSIC puis (option) sur Juice Shop."""
-    train = pd.read_csv(OUT_DIR / "train.csv")
-    val = pd.read_csv(OUT_DIR / "val.csv")
+def main(
+    test_csv: Path = TEST_CSV,
+    evaluate_test: bool = False,
+    allow_frozen_overwrite: bool = False,
+    output_path: Path = MODEL_PATH,
+    data_dir: Path | None = None,
+    report_dir: Path | None = None,
+    n_estimators: int = N_ESTIMATORS,
+    max_depth: int | None = MAX_DEPTH,
+    min_samples_leaf: int = MIN_SAMPLES_LEAF,
+    min_samples_split: int = MIN_SAMPLES_SPLIT,
+    max_features: str = MAX_FEATURES,
+    random_state: int = SEED,
+    n_jobs: int = -1,
+) -> dict:
+    """Entraîne le RF, évalue sur validation CSIC puis (option) sur Juice Shop.
 
-    model = RandomForestDetector().fit(train["text"], train["label"])
+    Par sécurité (gel v1-freeze) :
+      - l'évaluation ``test_v1`` est DÉSACTIVÉE par défaut (``evaluate_test=True`` requis) ;
+      - l'écrasement du modèle gelé est refusé sauf ``allow_frozen_overwrite=True``.
+    """
+    data_dir = Path(data_dir) if data_dir is not None else OUT_DIR
+    report_dir = Path(report_dir) if report_dir is not None else REPORT_DIR
+    train = pd.read_csv(data_dir / "train.csv")
+    val = pd.read_csv(data_dir / "val.csv")
+
+    model = RandomForestDetector(
+        n_estimators=n_estimators,
+        max_depth=max_depth,
+        min_samples_leaf=min_samples_leaf,
+        min_samples_split=min_samples_split,
+        max_features=max_features,
+        random_state=random_state,
+        n_jobs=n_jobs,
+    ).fit(train["text"], train["label"])
 
     # 1) Validation CSIC au seuil par défaut 0,5
     val_score = model.predict_proba(val["text"])
@@ -224,29 +285,86 @@ def main(test_csv: Path = TEST_CSV, skip_test: bool = False) -> dict:
     print(format_report(m_best, f"Random Forest - validation CSIC (seuil {best['threshold']:.3f})"))
 
     # 3) Sauvegardes
-    model.save(MODEL_PATH, threshold=best["threshold"])
+    model.save(
+        Path(output_path),
+        threshold=best["threshold"],
+        allow_frozen_overwrite=allow_frozen_overwrite,
+    )
+    report_dir.mkdir(parents=True, exist_ok=True)
     save_metrics(
         {"threshold_0.5": m_default, "threshold_best": {**m_best, **best}},
-        REPORT_DIR / "rf_val_metrics.json",
+        report_dir / "rf_val_metrics.json",
     )
     plot_confusion_matrix(
-        m_best, "Random Forest - validation CSIC", REPORT_DIR / "figures" / "rf_val_confusion.png"
+        m_best, "Random Forest - validation CSIC", report_dir / "figures" / "rf_val_confusion.png"
     )
-    save_feature_importances(model)
+    save_feature_importances(model, report_dir / "rf_feature_importances.csv")
 
     print("\nTop 10 importances des features :")
     for name, value in model.feature_importances()[:10]:
         print(f"  {name:22s} {value:.4f}")
 
     results = {"val_threshold_0.5": m_default, "val_threshold_best": {**m_best, **best}}
-    if not skip_test:
-        results["juiceshop_test_v1"] = evaluate_juiceshop(model, best["threshold"], test_csv)
+    if evaluate_test:
+        results["juiceshop_test_v1"] = evaluate_juiceshop(
+            model,
+            best["threshold"],
+            test_csv,
+            report_path=report_dir / "rf_juiceshop_metrics.json",
+            figure_path=report_dir / "figures" / "rf_juiceshop_confusion.png",
+        )
     return results
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Entraîne et évalue le Random Forest (M5).")
-    parser.add_argument("--test-csv", default=str(TEST_CSV), help="CSV Juice Shop pour l'évaluation finale.")
-    parser.add_argument("--skip-test", action="store_true", help="Ne pas évaluer sur Juice Shop.")
+    parser = argparse.ArgumentParser(
+        description="Entraîne le Random Forest (RF). Garde-fous gel v1-freeze actifs par défaut."
+    )
+    parser.add_argument("--test-csv", default=str(TEST_CSV), help="CSV Juice Shop (évaluation finale explicite).")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=MODEL_PATH,
+        help="Chemin de sortie du modèle (refuse d'écraser le gel sans --allow-frozen-overwrite).",
+    )
+    parser.add_argument(
+        "--eval-test",
+        action="store_true",
+        help="Évaluer aussi sur Juice Shop test_v1 (désactivé par défaut ; réservé à une procédure v2).",
+    )
+    parser.add_argument(
+        "--allow-frozen-overwrite",
+        action="store_true",
+        help="Autoriser explicitement l'écrasement du modèle gelé v1-freeze (dangereux).",
+    )
+    parser.add_argument(
+        "--data-dir", type=Path, default=OUT_DIR,
+        help="Dossier contenant train.csv et val.csv (défaut : data/processed).",
+    )
+    parser.add_argument(
+        "--report-dir", type=Path, default=REPORT_DIR,
+        help="Dossier des rapports JSON/CSV/figures (défaut : reports).",
+    )
+    parser.add_argument("--n-estimators", type=int, default=N_ESTIMATORS)
+    parser.add_argument("--max-depth", type=int, default=MAX_DEPTH)
+    parser.add_argument("--min-samples-leaf", type=int, default=MIN_SAMPLES_LEAF)
+    parser.add_argument("--min-samples-split", type=int, default=MIN_SAMPLES_SPLIT)
+    parser.add_argument("--max-features", default=MAX_FEATURES)
+    parser.add_argument("--random-state", type=int, default=SEED)
+    parser.add_argument("--n-jobs", type=int, default=-1)
     args = parser.parse_args()
-    main(test_csv=Path(args.test_csv), skip_test=args.skip_test)
+    main(
+        test_csv=Path(args.test_csv),
+        evaluate_test=args.eval_test,
+        allow_frozen_overwrite=args.allow_frozen_overwrite,
+        output_path=args.output,
+        data_dir=args.data_dir,
+        report_dir=args.report_dir,
+        n_estimators=args.n_estimators,
+        max_depth=args.max_depth,
+        min_samples_leaf=args.min_samples_leaf,
+        min_samples_split=args.min_samples_split,
+        max_features=args.max_features,
+        random_state=args.random_state,
+        n_jobs=args.n_jobs,
+    )

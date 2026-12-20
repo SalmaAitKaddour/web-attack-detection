@@ -20,7 +20,7 @@ import joblib
 import mlflow
 from mlflow import MlflowClient
 
-from src.features.handcrafted import FEATURE_NAMES
+from src.features.handcrafted import FEATURE_NAMES, extract_features
 from src.tracking.mlflow_logging import (
     EXPECTED_RF_SHA256,
     ROOT,
@@ -58,6 +58,9 @@ def register_frozen_model(model_path: Path) -> tuple[str, str]:
             ) from exc
     clf = payload["clf"]
     threshold = float(payload["threshold"])
+    input_example = extract_features(
+        ["get /rest/products/search?q=orange", "get /x?id=1' or 1=1--"]
+    )[:1]
 
     _init_mlflow()
     with mlflow.start_run(run_name="register_rf_v1_freeze") as run:
@@ -88,6 +91,7 @@ def register_frozen_model(model_path: Path) -> tuple[str, str]:
             # sklearn.tree._tree.Tree d'un Random Forest sans liste de confiance.
             serialization_format="pickle",
             registered_model_name=REGISTERED_MODEL_NAME,
+            input_example=input_example,
             pip_requirements=[
                 "scikit-learn==1.6.1",
                 "numpy==2.2.4",

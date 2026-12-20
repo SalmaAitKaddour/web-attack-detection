@@ -32,8 +32,10 @@ COPY serving/app ./serving/app
 COPY models/random_forest.joblib ./models/random_forest.joblib
 RUN python -c "from pathlib import Path; from serving.app.main import load_frozen_model; m = load_frozen_model(Path('/app/models/random_forest.joblib')); print('Modele gele verifie :', m.sha256, '| seuil :', m.threshold)"
 
-# Exécution sans privilèges root.
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin appuser \
+# Journalisation : dossier accessible à l'utilisateur non-root (volume Docker).
+RUN mkdir -p /app/monitoring/logs \
+    && touch /app/monitoring/logs/.keep \
+    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin appuser \
     && chown -R appuser:appuser /app
 USER appuser
 

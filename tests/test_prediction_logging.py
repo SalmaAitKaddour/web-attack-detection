@@ -101,3 +101,54 @@ def test_logging_failure_does_not_break_predict(
     response = client.post("/predict", json={"text": "get /index"})
     assert response.status_code == 200
     assert response.json()["label"] == 1
+
+
+def test_batch_predict_logs_each_item(client: TestClient, tmp_path: Path) -> None:
+    response = client.post(
+        "/predict/batch",
+        json={
+            "items": [
+                {"text": "get /rest/products/search?q=apple"},
+                {"method": "POST", "url": "/rest/user/login", "body": "email=a@b.c"},
+            ]
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["n"] == 2
+    assert len(body["results"]) == 2
+    assert all(item["label"] == 1 for item in body["results"])
+
+    records = _read_lines(tmp_path / "predictions.jsonl")
+    assert len(records) == 2
+    assert [r["batch_index"] for r in records] == [0, 1]
+    assert records[0]["input_mode"] == "text"
+    assert records[1]["input_mode"] == "raw"
+
+
+def test_batch_predict_rejects_empty_list(client: TestClient) -> None:
+    response = client.post("/predict/batch", json={"items": []})
+    assert response.status_code == 422
+
+
+def test_api_key_enforced_when_configured(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setenv("API_KEY", "secret-test")
+    denied = client.post("/predict", json={"text": "get /index"})
+    assert denied.status_code == 401
+    allowed = client.post(
+        "/predict",
+        json={"text": "get /index"},
+        headers={"X-API-Key": "secret-test"},
+    )
+    assert allowed.status_code == 200
+
+
+def test_rate_limit_enforced_when_configured(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "2")
+    api._rate_buckets.clear()
+    try:
+        assert client.post("/predict", json={"text": "get /index"}).status_code == 200
+        assert client.post("/predict", json={"text": "get /index"}).status_code == 200
+        assert client.post("/predict", json={"text": "get /index"}).status_code == 429
+    finally:
+        api._rate_buckets.clear()
