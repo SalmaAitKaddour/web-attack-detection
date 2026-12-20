@@ -196,6 +196,12 @@ def test_grafana_dashboard_provisionnee_et_valide() -> None:
     titles = [panel["title"] for panel in dashboard["panels"]]
     assert any("Dérive" in title for title in titles)
     assert any("Loki" in title for title in titles)
+    assert dashboard["time"]["from"] == "now-6h"
+    by_title = {panel["title"]: panel for panel in dashboard["panels"]}
+    drift_status_expr = by_title["Statut dérive"]["targets"][0]["expr"]
+    assert 'sum(web_attack_drift_status{status="alert"})' in drift_status_expr
+    alert_rate_expr = by_title["Taux d'alertes"]["targets"][0]["expr"]
+    assert "or vector(0)" in alert_rate_expr
     for filename in (
         "monitoring/prometheus/prometheus.yml",
         "monitoring/prometheus/alerts.yml",
