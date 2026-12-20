@@ -14,9 +14,15 @@ Variable d'environnement :
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import os
+import threading
+import time
+import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +33,12 @@ from pydantic import BaseModel, Field, model_validator
 from src.features.handcrafted import FEATURE_NAMES, extract_features
 from src.preprocessing.normalize import normalize_request
 
+logger = logging.getLogger(__name__)
+
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_PATH = ROOT / "models" / "random_forest.joblib"
+DEFAULT_PREDICTION_LOG_PATH = ROOT / "monitoring" / "logs" / "predictions.jsonl"
+_LOG_LOCK = threading.Lock()
 # Empreinte du Random Forest gelé (voir reports/model_freeze.md).
 EXPECTED_RF_SHA256 = "BD3D56D3E7A2D11FD7E5DD73A9CEE0672D68ECF2AB1AC6CA5133A8AADA196D17"
 FREEZE_TAG = "v1-freeze"
@@ -125,6 +135,32 @@ def score_text(frozen: FrozenModel, normalized_text: str) -> tuple[int, float]:
     return label, score
 
 
+def prediction_log_path() -> Path | None:
+    """Chemin du journal JSONL ; ``PREDICTION_LOG_PATH=""`` désactive le log."""
+    raw = os.environ.get("PREDICTION_LOG_PATH")
+    if raw is None:
+        return DEFAULT_PREDICTION_LOG_PATH
+    raw = raw.strip()
+    if not raw:
+        return None
+    return Path(raw)
+
+
+def write_prediction_log(record: dict[str, Any], path: Path | None = None) -> None:
+    """Ajoute une ligne JSON au journal ; une erreur d'écriture ne casse pas /predict."""
+    target = prediction_log_path() if path is None else path
+    if target is None:
+        return
+    try:
+        line = json.dumps(record, ensure_ascii=False)
+        with _LOG_LOCK:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(target, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+    except OSError as exc:
+        logger.warning("Écriture du log de prédiction impossible (%s) : %s", target, exc)
+
+
 class PredictRequest(BaseModel):
     """Requête d'analyse : soit ``text`` déjà normalisé, soit les champs bruts."""
 
@@ -204,12 +240,33 @@ def health(request: Request) -> HealthResponse:
 
 @app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest, request: Request) -> PredictResponse:
+    started = time.perf_counter()
     frozen: FrozenModel = request.app.state.frozen
     if req.text is not None:
+        input_mode = "text"
         normalized = req.text
     else:
+        input_mode = "raw"
         normalized = normalize_request(req.method, req.url, req.body)
     label, score = score_text(frozen, normalized)
+    latency_ms = (time.perf_counter() - started) * 1000.0
+    tokens = normalized.split()
+    write_prediction_log(
+        {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "request_id": uuid.uuid4().hex,
+            "model": REGISTERED_MODEL_NAME,
+            "model_sha256": frozen.sha256,
+            "threshold": frozen.threshold,
+            "label": label,
+            "score": round(score, 6),
+            "latency_ms": round(latency_ms, 3),
+            "input_mode": input_mode,
+            "method": tokens[0] if tokens else "",
+            "text_length": len(normalized),
+            "text_sha256": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
+        }
+    )
     return PredictResponse(
         label=label,
         score=round(score, 6),

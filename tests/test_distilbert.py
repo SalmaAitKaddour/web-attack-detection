@@ -1,4 +1,6 @@
 
+from __future__ import annotations
+
 import json
 import html
 import re
@@ -6,11 +8,23 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
-import torch
-from transformers import (
-    AutoTokenizer,
-    AutoModelForSequenceClassification,
-)
+
+
+def _skip_or_exit(message: str) -> None:
+    """En pytest : skip propre ; en script direct : message clair et arrêt."""
+    if __name__ == "__main__":
+        raise SystemExit(message)
+    pytest.skip(message, allow_module_level=True)
+
+
+try:
+    import torch
+    from transformers import (
+        AutoTokenizer,
+        AutoModelForSequenceClassification,
+    )
+except ImportError as exc:  # dépendances lourdes absentes de l'environnement de test
+    _skip_or_exit(f"Tests DistilBERT ignorés : dépendances manquantes ({exc})")
 
 
 # ============================================================
@@ -23,7 +37,7 @@ MODEL_DIR = ROOT_DIR / "models" / "distilbert"
 CONFIG_PATH = MODEL_DIR / "inference_config.json"
 
 if not CONFIG_PATH.exists():
-    raise FileNotFoundError(f"Missing configuration: {CONFIG_PATH}")
+    _skip_or_exit(f"Tests DistilBERT ignorés : configuration absente ({CONFIG_PATH})")
 
 with open(CONFIG_PATH, encoding="utf-8") as f:
     CONFIG = json.load(f)

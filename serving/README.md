@@ -98,3 +98,37 @@ docker run --rm -p 8000:8000 \
   -e MODEL_PATH=/frozen/random_forest.joblib \
   web-attack-api:v1-freeze
 ```
+
+## Journalisation des prédictions (monitoring)
+
+Chaque appel `POST /predict` ajoute une ligne JSONL (timestamp, `request_id`,
+`model_sha256`, seuil, label, score, latence, mode d'entrée, méthode, longueur
+et empreinte SHA-256 du texte normalisé ; le texte brut n'est pas stocké) dans
+`monitoring/logs/predictions.jsonl` par défaut.
+
+- `PREDICTION_LOG_PATH=/chemin/predictions.jsonl` pour changer de fichier ;
+- `PREDICTION_LOG_PATH=""` pour désactiver la journalisation ;
+- en Docker, monter un volume pour conserver les logs :
+
+```bash
+docker run --rm -p 8000:8000 \
+  -v "$(pwd)/monitoring/logs:/app/monitoring/logs" \
+  web-attack-api:v1-freeze
+```
+
+Une erreur d'écriture du journal ne fait jamais échouer `/predict` (simple
+avertissement dans les logs applicatifs).
+
+## Rapport de monitoring / dérive
+
+```bash
+python -m monitoring.drift_check \
+  --log monitoring/logs/predictions.jsonl \
+  --reference reports/final_eval_test_v1_predictions.csv \
+  --reference-column random_forest_proba \
+  --out monitoring/report.json
+```
+
+Le script calcule le taux d'alertes, la distribution des scores et des
+latences, puis PSI et KS par rapport à la référence. Codes retour : `0` OK ou
+avertissement, `1` alerte dérive, `2` aucune donnée exploitable.

@@ -1,4 +1,5 @@
 .venv/
+.venv*/
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
@@ -15,6 +16,9 @@ models/*
 !models/.gitkeep
 !models/*.dvc
 mlruns/
+monitoring/logs/
+monitoring/dashboard.html
+monitoring/report.json
 *.pt
 *.pkl
 *.joblib

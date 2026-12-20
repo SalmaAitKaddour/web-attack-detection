@@ -1,8 +1,16 @@
+# Versions alignées sur l'environnement du gel v1-freeze (Python 3.11, scikit-learn 1.6.1).
+# Pour l'API seule, voir serving/requirements.txt (image Docker légère).
+
+# Données / modèles classiques
 pandas==2.2.3
 numpy==2.2.4
+scipy==1.15.3
 scikit-learn==1.6.1
 matplotlib==3.10.1
 seaborn==0.13.2
+joblib==1.4.2
+
+# Notebooks / DistilBERT
 jupyter
 torch==2.16.0
 transformers==4.50.0
@@ -10,8 +18,17 @@ tokenizers==0.21.1
 huggingface-hub==0.29.3
 safetensors==0.5.3
 datasets
-fastapi==0.139.0
-uvicorn==0.51.0
-joblib==1.4.2
-mlflow
+
+# API / serving
+fastapi==0.168.3
+uvicorn==0.58.0
+pydantic==2.14.4
+
+# MLOps / tracking / données
+mlflow==3.18.2
+dvc[gdrive]==3.67.1
+requests==2.34.2
+
+# Tests
 pytest==9.2.0
+httpx2==2.18.1
