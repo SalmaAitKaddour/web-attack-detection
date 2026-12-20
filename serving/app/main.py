@@ -30,7 +30,8 @@ from typing import Any
 import joblib
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field, model_validator
 
 from src.features.handcrafted import FEATURE_NAMES, extract_features
@@ -51,6 +52,48 @@ FREEZE_TAG = "v1-freeze"
 REGISTERED_MODEL_NAME = "web-attack-random-forest"
 MODEL_ALIAS = "v1-freeze"
 MODEL_SOURCES = ("file", "mlflow", "registry", "auto")
+
+# --- Métriques Prometheus -----------------------------------------------------
+HTTP_REQUESTS_TOTAL = Counter(
+    "web_attack_http_requests_total",
+    "Nombre de requêtes HTTP traitées par l'API.",
+    ["method", "path", "status"],
+)
+HTTP_REQUEST_DURATION_SECONDS = Histogram(
+    "web_attack_http_request_duration_seconds",
+    "Durée de traitement des requêtes HTTP de l'API (secondes).",
+    ["method", "path"],
+    buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
+PREDICTIONS_TOTAL = Counter(
+    "web_attack_predictions_total",
+    "Nombre de prédictions servies par /predict et /predict/batch.",
+    ["label", "model_source"],
+)
+PREDICTION_SCORE = Histogram(
+    "web_attack_prediction_score",
+    "Distribution des scores P(injection) renvoyés par l'API.",
+    buckets=(0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0),
+)
+PREDICTION_LATENCY_SECONDS = Histogram(
+    "web_attack_prediction_latency_seconds",
+    "Latence de calcul d'une prédiction (secondes).",
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5),
+)
+FEEDBACK_TOTAL = Counter(
+    "web_attack_feedback_total",
+    "Labels terrain enregistrés via /feedback.",
+    ["true_label"],
+)
+MODEL_INFO = Gauge(
+    "web_attack_model_info",
+    "Informations sur le modèle gelé chargé par l'API.",
+    ["model", "freeze_tag", "model_source", "model_version", "model_sha256"],
+)
+MODEL_THRESHOLD = Gauge(
+    "web_attack_model_threshold",
+    "Seuil de décision gelé du modèle chargé.",
+)
 
 
 def sha256_file(path: Path) -> str:
@@ -410,6 +453,14 @@ async def lifespan(app: FastAPI):
                 ) from file_exc
             raise
     app.state.frozen = frozen
+    MODEL_INFO.labels(
+        model=REGISTERED_MODEL_NAME,
+        freeze_tag=FREEZE_TAG,
+        model_source=frozen.source,
+        model_version=frozen.model_version or "none",
+        model_sha256=frozen.sha256,
+    ).set(1)
+    MODEL_THRESHOLD.set(frozen.threshold)
     yield
 
 
@@ -423,6 +474,36 @@ if _cors_origins:
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
+
+
+@app.middleware("http")
+async def observability_middleware(request: Request, call_next):
+    """Expose des métriques HTTP Prometheus sans compter le scrape /metrics."""
+    if request.url.path == "/metrics":
+        return await call_next(request)
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        path_label = getattr(route, "path", None) or request.url.path
+        if path_label not in (
+            "/health",
+            "/predict",
+            "/predict/batch",
+            "/feedback",
+            "/metrics",
+        ):
+            path_label = "other"
+        HTTP_REQUESTS_TOTAL.labels(
+            method=request.method, path=path_label, status=str(status_code)
+        ).inc()
+        HTTP_REQUEST_DURATION_SECONDS.labels(
+            method=request.method, path=path_label
+        ).observe(time.perf_counter() - started)
 
 
 @app.middleware("http")
@@ -506,6 +587,9 @@ def _predict_one(
     if batch_index is not None:
         record["batch_index"] = batch_index
     write_prediction_log(record)
+    PREDICTIONS_TOTAL.labels(label=str(label), model_source=frozen.source).inc()
+    PREDICTION_SCORE.observe(score)
+    PREDICTION_LATENCY_SECONDS.observe(latency_ms / 1000.0)
     return PredictResponse(
         label=label,
         score=round(score, 6),
@@ -541,8 +625,15 @@ def feedback(req: FeedbackRequest, request: Request) -> FeedbackResponse:
             "true_label": req.true_label,
         }
     )
+    FEEDBACK_TOTAL.labels(true_label=str(req.true_label)).inc()
     return FeedbackResponse(
         status="recorded",
         request_id=req.request_id,
         true_label=req.true_label,
     )
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> Response:
+    """Endpoint de scrape Prometheus (métriques process, API et modèle)."""
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)

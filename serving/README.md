@@ -143,6 +143,10 @@ avertissement, `1` alerte dérive, `2` aucune donnée exploitable.
   défaut `monitoring/logs/feedback.jsonl`, `""` pour désactiver).
 - `GET /health` expose aussi `model_source` (`file` ou `mlflow`) et
   `model_version` (version MLflow si chargée depuis le registry).
+- `GET /metrics` expose les métriques Prometheus de l'API (requêtes HTTP,
+  durée, prédictions par label, distribution des scores, latence de prédiction,
+  feedback, informations du modèle gelé). Le package `prometheus-client` est
+  inclus dans `serving/requirements.txt`.
 
 ### Variables d'environnement
 
@@ -171,6 +175,9 @@ Depuis la racine du dépôt :
 docker compose up --build
 # API        : http://127.0.0.1:8000/
 # Dashboard  : http://127.0.0.1:8501/
+# Prometheus : http://127.0.0.1:9090/
+# Grafana    : http://127.0.0.1:3000/   (admin / admin par défaut)
+# Alertmanager : http://127.0.0.1:9093/
 ```
 
 Services :
@@ -179,4 +186,11 @@ Services :
 - `monitoring` : dashboard HTML (thème clair) régénéré à chaque requête ;
 - `drift-check` : vérification périodique PSI/KS (intervalle
   `CHECK_INTERVAL_SECONDS`, défaut 900 s) et POST vers `WEBHOOK_URL` si le
-  statut est `alert`.
+  statut est `alert` ;
+- `exporter` : métriques Prometheus de dérive et de feedback (`:9101/metrics`) ;
+- `prometheus`, `alertmanager`, `alert-receiver` : collecte, règles d'alerte,
+  routage et journalisation des alertes dans `monitoring/logs/alerts.jsonl` ;
+- `loki`, `promtail`, `grafana` : collecte des logs JSONL, stockage et
+  visualisation (datasources et dashboard `web-attack-rf-v1` provisionnés).
+
+Voir `monitoring/README.md` pour le détail de la stack d'observabilité.

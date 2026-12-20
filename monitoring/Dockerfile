@@ -1,4 +1,9 @@
-# Image légère du monitoring Random Forest (dashboard + drift check).
+# Image légère du monitoring Random Forest :
+#   - dashboard HTML autonome (port 8501)
+#   - drift_check.py (PSI/KS + webhook)
+#   - exporter.py (métriques Prometheus dérive/feedback, port 9101)
+#   - alert_receiver.py (récepteur webhook Alertmanager, port 5005)
+#   - feedback_eval.py (métriques à partir des labels terrain)
 # Construire depuis la racine : docker build -f monitoring/Dockerfile -t web-attack-monitoring:v1-freeze .
 FROM python:3.11-slim
 
@@ -8,10 +13,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Le dashboard et le drift check n'ont besoin que de numpy.
+# Ces scripts n'ont besoin que de numpy (pas de scikit-learn).
 RUN pip install --no-cache-dir numpy==2.2.4
 
-COPY monitoring/drift_check.py monitoring/dashboard.py monitoring/feedback_eval.py ./monitoring/
+COPY monitoring/drift_check.py monitoring/dashboard.py monitoring/feedback_eval.py \
+     monitoring/exporter.py monitoring/alert_receiver.py ./monitoring/
 COPY reports/final_eval_test_v1_predictions.csv ./reports/
 
 RUN mkdir -p /app/monitoring/logs \
@@ -19,10 +25,7 @@ RUN mkdir -p /app/monitoring/logs \
     && chown -R appuser:appuser /app
 USER appuser
 
-EXPOSE 8501
-
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/', timeout=2)"
+EXPOSE 8501 9101 5005
 
 CMD ["python", "-m", "monitoring.dashboard", "--serve", "--host", "0.0.0.0", "--port", "8501", \
      "--log", "/app/monitoring/logs/predictions.jsonl", \

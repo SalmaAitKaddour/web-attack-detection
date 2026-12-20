@@ -1,11 +1,19 @@
-# Stack Random Forest gelé v1-freeze :
-#   - api         : FastAPI (/health, /predict, /predict/batch, /feedback)
-#   - monitoring  : dashboard HTML sur http://127.0.0.1:8501/
-#   - drift-check : vérification périodique PSI/KS (+ webhook optionnel)
+# Stack d'observabilité Random Forest gelé v1-freeze :
+#   - api           : FastAPI (/health, /predict, /predict/batch, /feedback, /metrics)
+#   - monitoring    : dashboard HTML autonome sur http://127.0.0.1:8501/
+#   - drift-check   : vérification périodique PSI/KS (+ webhook optionnel)
+#   - exporter      : métriques Prometheus dérive/feedback sur :9101/metrics
+#   - prometheus    : collecte des métriques + règles d'alerte (:9090)
+#   - alertmanager  : routage des alertes (:9093) vers alert-receiver
+#   - alert-receiver: récepteur webhook local -> monitoring/logs/alerts.jsonl
+#   - loki          : stockage des logs JSONL (:3100)
+#   - promtail      : collecte des logs JSONL et envoi vers Loki
+#   - grafana       : dashboards provisionnés sur http://127.0.0.1:3000/
 # Les logs de prédiction/feedback sont persistés dans le volume monitoring_logs.
 #
 # Prérequis : models/random_forest.joblib (gel v1-freeze) présent localement.
 # Lancer : docker compose up --build
+# Grafana : admin / admin par défaut (surcharger GRAFANA_ADMIN_PASSWORD).
 services:
   api:
     build:
@@ -33,6 +41,12 @@ services:
       - "8501:8501"
     volumes:
       - monitoring_logs:/app/monitoring/logs:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
     depends_on:
       - api
     restart: unless-stopped
@@ -68,5 +82,141 @@ services:
       - api
     restart: unless-stopped
 
+  exporter:
+    build:
+      context: .
+      dockerfile: monitoring/Dockerfile
+    command:
+      - python
+      - -m
+      - monitoring.exporter
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "9101"
+      - --log
+      - /app/monitoring/logs/predictions.jsonl
+      - --feedback
+      - /app/monitoring/logs/feedback.jsonl
+      - --reference
+      - /app/reports/final_eval_test_v1_predictions.csv
+      - --reference-column
+      - random_forest_proba
+    ports:
+      - "9101:9101"
+    volumes:
+      - monitoring_logs:/app/monitoring/logs:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/metrics', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    depends_on:
+      - api
+      - exporter
+      - alertmanager
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    depends_on:
+      - alert-receiver
+    restart: unless-stopped
+
+  alert-receiver:
+    build:
+      context: .
+      dockerfile: monitoring/Dockerfile
+    command:
+      - python
+      - -m
+      - monitoring.alert_receiver
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "5005"
+      - --out
+      - /app/monitoring/logs/alerts.jsonl
+    volumes:
+      - monitoring_logs:/app/monitoring/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5005/health', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.1.1
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./monitoring/loki/loki.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    command:
+      - -config.file=/etc/loki/local-config.yaml
+    restart: unless-stopped
+
+  promtail:
+    image: grafana/promtail:3.1.1
+    volumes:
+      - ./monitoring/promtail/promtail.yml:/etc/promtail/config.yml:ro
+      - monitoring_logs:/var/log/web-attack:ro
+    command:
+      - -config.file=/etc/promtail/config.yml
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rf_v1_freeze.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    restart: unless-stopped
+
 volumes:
   monitoring_logs:
+  prometheus_data:
+  alertmanager_data:
+  loki_data:
+  grafana_data:

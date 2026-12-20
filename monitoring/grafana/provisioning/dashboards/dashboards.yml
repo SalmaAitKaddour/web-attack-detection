@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: web-attack-rf
+    orgId: 1
+    folder: Web Attack Detection
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

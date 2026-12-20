@@ -1,0 +1,46 @@
+# Promtail - lit les journaux JSONL persistés dans le volume monitoring_logs
+# et les pousse vers Loki avec quelques labels utiles.
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: predictions
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: web_attack
+          log_type: predictions
+          __path__: /var/log/web-attack/predictions.jsonl
+    pipeline_stages:
+      - json:
+          expressions:
+            label: label
+            score: score
+            input_mode: input_mode
+            model: model
+            latency_ms: latency_ms
+            threshold: threshold
+      - labels:
+          label:
+          input_mode:
+
+  - job_name: feedback
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: web_attack
+          log_type: feedback
+          __path__: /var/log/web-attack/feedback.jsonl
+    pipeline_stages:
+      - json:
+          expressions:
+            true_label: true_label
+      - labels:
+          true_label:

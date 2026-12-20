@@ -92,9 +92,93 @@ joint les prédictions et les labels par `request_id` et calcule précision,
 rappel, F1, accuracy et matrice de confusion réels (code retour 2 si aucun
 label apparié).
 
+- **Stack Docker complète (API + monitoring + Grafana)**
+  (`docker compose up --build` à la racine) : 10 services —
+  `api`, `monitoring` (dashboard HTML), `drift-check`, `exporter`,
+  `prometheus`, `alertmanager`, `alert-receiver`, `loki`, `promtail`,
+  `grafana` (http://127.0.0.1:3000/, `admin`/`admin` par défaut). Grafana
+  provisionne automatiquement les datasources Prometheus/Loki et le dashboard
+  `web-attack-rf-v1` ; les alertes Prometheus passent par Alertmanager vers
+  `alert-receiver` (journal `alerts.jsonl`) ou peuvent être redirigées vers un
+  webhook externe dans `monitoring/alertmanager/alertmanager.yml`.
+
+## 6. Stack Prometheus / Grafana / Loki / Alertmanager
+
+```text
+API FastAPI ──/metrics──┐
+exporter ────/metrics───┴──► Prometheus ──► Grafana
+                                 │
+                                 ├──► Alertmanager ──► alert-receiver (alerts.jsonl)
+                                 │                    (ou webhook externe)
+logs JSONL ──► Promtail ──► Loki ──► Grafana
+```
+
+- **API (`GET /metrics`)** : compteurs et histogrammes Prometheus
+  (`web_attack_http_requests_total`, `web_attack_http_request_duration_seconds`,
+  `web_attack_predictions_total`, `web_attack_prediction_score`,
+  `web_attack_prediction_latency_seconds`, `web_attack_feedback_total`,
+  `web_attack_model_info`, `web_attack_model_threshold`) plus métriques
+  process Python par défaut.
+- **Exportateur (`monitoring/exporter.py`, port 9101)** : expose à chaque scrape
+  le volume journalisé, le taux d'alertes, les quantiles de scores/latences,
+  PSI/KS et statut de dérive, les métriques de feedback terrain et l'état du
+  dernier calcul. En local :
+  ```bash
+  python -m monitoring.exporter --port 9101 \\
+    --reference reports/final_eval_test_v1_predictions.csv \\
+    --reference-column random_forest_proba
+  python -m monitoring.exporter --once   # affiche les métriques et quitte
+  ```
+- **Prometheus** (`monitoring/prometheus/prometheus.yml`, `alerts.yml`) :
+  scrape l'API, l'exportateur, Alertmanager, Loki et lui-même toutes les 15 s.
+  7 règles d'alerte : `WebAttackApiDown`, `WebAttackExporterDown`,
+  `WebAttackModelDriftCritical`, `WebAttackModelDriftWarning`,
+  `WebAttackHighErrorRate`, `WebAttackHighLatencyP95`,
+  `WebAttackLowFeedbackF1`.
+- **Alertmanager** (`monitoring/alertmanager/alertmanager.yml`) : regroupe et
+  route les alertes vers `alert-receiver` (`monitoring/alert_receiver.py`,
+  port 5005), qui ajoute chaque notification dans
+  `monitoring/logs/alerts.jsonl` et expose `/health`. Pour Slack/Discord/n8n,
+  remplacer l'URL du receiver par le webhook externe.
+- **Loki + Promtail** (`monitoring/loki/loki.yml`,
+  `monitoring/promtail/promtail.yml`) : Promtail lit
+  `/var/log/web-attack/predictions.jsonl` et `feedback.jsonl` (volume partagé
+  `monitoring_logs`), ajoute les labels `job=web_attack`, `log_type`, `label`,
+  `input_mode`, `true_label` et pousse vers Loki.
+- **Grafana** (`monitoring/grafana/`) : datasources `Prometheus` et `Loki`
+  provisionnées, dashboard `web-attack-rf-v1` dans le dossier
+  `Web Attack Detection` (16 panneaux : API, débit, latences, taux d'alertes,
+  PSI/KS, statut de dérive, feedback F1/précision/rappel, requêtes par statut,
+  logs récents des prédictions et labels). Accès local :
+  http://127.0.0.1:3000/ (`admin`/`admin`, surcharger
+  `GRAFANA_ADMIN_PASSWORD`).
+
+Requêtes utiles :
+
+```bash
+# Vérifier les cibles Prometheus
+curl -s http://127.0.0.1:9090/api/v1/targets
+# Vérifier les règles chargées
+curl -s http://127.0.0.1:9090/api/v1/rules
+# Vérifier les alertes actives Alertmanager
+curl -s http://127.0.0.1:9093/api/v2/alerts
+# Logs de prédiction dans Loki
+curl -sG http://127.0.0.1:3100/loki/api/v1/query_range \\
+  --data-urlencode 'query={job="web_attack", log_type="predictions"}' \\
+  --data-urlencode "start=$(($(date +%s)-3600))000000000" \\
+  --data-urlencode "end=$(date +%s)000000000"
+```
+
+Configuration : `monitoring/prometheus/`, `monitoring/alertmanager/`,
+`monitoring/loki/`, `monitoring/promtail/`, `monitoring/grafana/`. Pour
+désactiver complètement une pile et ses volumes : `docker compose down -v`
+(attention : supprime aussi les journaux persistés).
+
 ## Limites actuelles
 
-- Le dashboard est une visualisation : pas d'authentification devant `--serve`.
+- Le dashboard autonome `--serve` et Grafana n'ont pas de SSO
+  d'entreprise : changer le mot de passe Grafana par défaut et ne pas exposer
+  les ports publiquement sans protection.
 - Les labels terrain doivent être fournis par un processus externe (lab,
   analyste) via `/feedback`.
 - Le fichier `.dvc/config.local` contient un secret Google Drive en clair :

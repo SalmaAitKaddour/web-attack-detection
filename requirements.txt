@@ -23,6 +23,7 @@ datasets
 fastapi==0.168.3
 uvicorn==0.58.0
 pydantic==2.14.4
+prometheus-client==0.27.0
 
 # MLOps / tracking / données
 mlflow==3.18.2

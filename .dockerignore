@@ -12,6 +12,8 @@ monitoring/*
 !monitoring/drift_check.py
 !monitoring/dashboard.py
 !monitoring/feedback_eval.py
+!monitoring/exporter.py
+!monitoring/alert_receiver.py
 tests
 .dvc
 **/__pycache__

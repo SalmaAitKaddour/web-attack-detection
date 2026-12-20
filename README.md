@@ -58,11 +58,12 @@ web-attack-detection/
 │   └── tracking/          mlflow_logging.py, model_registry.py
 ├── models/                random_forest.joblib (DVC) + .dvc
 ├── serving/               API FastAPI, Dockerfile, requirements.txt, README.md
-├── monitoring/            journal JSONL, drift_check.py, dashboard.py, feedback_eval.py
-├── tests/                 pytest (API, monitoring, gel, features/interface)
+├── monitoring/            logs JSONL, drift_check, dashboard, feedback_eval, exporter Prometheus,
+│                          alert_receiver + configs Prometheus/Grafana/Loki/Promtail/Alertmanager
+├── tests/                 pytest (API, observabilité, monitoring, gel, features/interface)
 ├── reports/               métriques, figures, rapport de gel
 ├── dvc.yaml, params.yaml  pipeline DVC candidat v2 (sans toucher au gel)
-├── docker-compose.yml     API + dashboard + drift-check
+├── docker-compose.yml     API + monitoring + Prometheus/Grafana/Loki/Alertmanager
 └── .github/workflows/     CI GitHub Actions (tests + vérification du gel)
 ```
 
@@ -96,6 +97,7 @@ MODEL_PATH=models/random_forest.joblib \
 | `POST /predict` | Une requête brute (`method`/`url`/`body`) ou normalisée (`text`) |
 | `POST /predict/batch` | 1 à 256 requêtes, mêmes formats |
 | `POST /feedback` | Label terrain `{request_id, true_label}` pour évaluer en production |
+| `GET /metrics` | Métriques Prometheus de l'API (requêtes HTTP, prédictions, latences, scores, feedback, infos modèle) |
 
 Sécurité optionnelle par variables d'environnement : `API_KEY` (en-tête
 `X-API-Key`), `RATE_LIMIT_PER_MINUTE` (par IP), `CORS_ORIGINS` (liste séparée
@@ -110,18 +112,43 @@ par des virgules). Chargement optionnel depuis MLflow avec repli fichier :
 docker build -f serving/Dockerfile -t web-attack-api:v1-freeze .
 docker run --rm -p 8000:8000 web-attack-api:v1-freeze
 
-# Stack complète : API (8000), dashboard (8501), drift-check périodique
+# Stack complète : API, dashboard, drift-check et observabilité
 docker compose up --build
-# Dashboard : http://127.0.0.1:8501/
 ```
 
-Le volume nommé `monitoring_logs` persiste `predictions.jsonl` et
-`feedback.jsonl` entre les redémarrages.
+| Service | URL locale | Rôle |
+|---|---|---|
+| `api` | http://127.0.0.1:8000/ | FastAPI (`/health`, `/predict`, `/predict/batch`, `/feedback`, `/metrics`) |
+| `monitoring` | http://127.0.0.1:8501/ | Dashboard HTML autonome (thème clair) |
+| `exporter` | http://127.0.0.1:9101/metrics | Métriques Prometheus de dérive PSI/KS et de feedback terrain |
+| `prometheus` | http://127.0.0.1:9090/ | Collecte des métriques et évaluation des règles d'alerte |
+| `alertmanager` | http://127.0.0.1:9093/ | Routage des alertes Prometheus vers `alert-receiver` |
+| `grafana` | http://127.0.0.1:3000/ | Dashboards provisionnés (Prometheus + Loki), `admin` / `admin` |
+| `loki` | http://127.0.0.1:3100/ | Stockage des logs JSONL (prédictions et feedback) |
+| `promtail` | — | Collecte des logs JSONL du volume `monitoring_logs` vers Loki |
+| `drift-check` | — | Vérification périodique PSI/KS (+ webhook externe optionnel) |
 
-## 6. Monitoring
+Le volume nommé `monitoring_logs` persiste `predictions.jsonl`,
+`feedback.jsonl` et `alerts.jsonl` entre les redémarrages. Les volumes
+`prometheus_data`, `alertmanager_data`, `loki_data` et `grafana_data`
+conservent l'état des services d'observabilité. Pour changer le mot de passe
+Grafana : `GRAFANA_ADMIN_PASSWORD=... docker compose up -d`.
+
+## 6. Monitoring et observabilité
 
 Chaque appel `/predict` est journalisé en JSONL (sans texte brut : longueur +
-SHA-256 uniquement) dans `monitoring/logs/predictions.jsonl`.
+SHA-256 uniquement) dans `monitoring/logs/predictions.jsonl`. L'API expose aussi
+`/metrics` (Prometheus) et un exportateur (`monitoring/exporter.py`) expose les
+métriques de dérive et de feedback terrain.
+
+```text
+API FastAPI ──/metrics──┐
+exporter ────/metrics───┴──► Prometheus ──► Grafana
+                                 │
+                                 ├──► Alertmanager ──► alert-receiver (alerts.jsonl)
+                                 │                    (ou webhook Slack/Discord/n8n)
+logs JSONL ──► Promtail ──► Loki ──► Grafana (logs)
+```
 
 ```bash
 # Synthèse + dérive PSI/KS vs référence ; code retour 1 si alerte
@@ -131,6 +158,12 @@ python -m monitoring.drift_check \
   --reference-column random_forest_proba \
   --out monitoring/report.json \
   --webhook-url "$WEBHOOK_URL"   # optionnel, appelé seulement en alerte
+
+# Exportateur Prometheus (port 9101) ou affichage unique
+python -m monitoring.exporter --port 9101 \
+  --reference reports/final_eval_test_v1_predictions.csv \
+  --reference-column random_forest_proba
+python -m monitoring.exporter --once
 
 # Dashboard HTML autonome (thème clair, CSS/SVG intégrés)
 python -m monitoring.dashboard \
@@ -146,7 +179,14 @@ python -m monitoring.dashboard --serve --port 8501
 python -m monitoring.feedback_eval
 ```
 
-Voir [`monitoring/README.md`](monitoring/README.md).
+Le dashboard Grafana `Web Attack Detection - Random Forest v1-freeze`
+(dossier `Web Attack Detection`) contient 16 panneaux : disponibilité API,
+débit et latence, taux d'alertes, PSI/KS et statut de dérive, feedback terrain
+(précision/rappel/F1), requêtes HTTP par statut, et logs Loki des prédictions
+et labels. 7 règles d'alerte Prometheus sont fournies (API down, exportateur
+down, dérive critique/modérée, erreurs 5xx, latence P95, F1 terrain faible).
+Voir [`monitoring/README.md`](monitoring/README.md) pour le détail des
+configs et des métriques.
 
 ## 7. MLOps : MLflow, DVC, CI et garde-fous
 
