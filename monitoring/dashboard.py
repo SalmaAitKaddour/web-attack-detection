@@ -32,17 +32,17 @@ DEFAULT_LOG = ROOT / "monitoring" / "logs" / "predictions.jsonl"
 DEFAULT_OUT = ROOT / "monitoring" / "dashboard.html"
 
 COLORS = {
-    "bg": "#0b1220",
-    "panel": "#111a2e",
-    "panel2": "#15213a",
-    "text": "#e6edf7",
-    "muted": "#8fa3c0",
-    "accent": "#38bdf8",
-    "green": "#34d399",
-    "amber": "#fbbf24",
-    "red": "#f87171",
-    "violet": "#a78bfa",
-    "grid": "#24324d",
+    "bg": "#f2f6fc",
+    "panel": "#ffffff",
+    "panel2": "#f9fbff",
+    "text": "#0f172a",
+    "muted": "#5b6b82",
+    "accent": "#2563eb",
+    "green": "#0f9f6e",
+    "amber": "#c2740a",
+    "red": "#dc2626",
+    "violet": "#7c3aed",
+    "grid": "#e2e8f0",
 }
 
 STATUS_LABEL = {
@@ -337,44 +337,48 @@ def build_html(
       --violet:{COLORS['violet']}; --grid:{COLORS['grid']};
     }}
     * {{ box-sizing: border-box; }}
-    body {{ margin:0; background:radial-gradient(1200px 600px at 10% -10%, #16264a 0%, var(--bg) 55%);
+    body {{ margin:0; background:radial-gradient(1200px 600px at 10% -10%, #e3edff 0%, var(--bg) 55%);
       color:var(--text); font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif; }}
     .wrap {{ max-width:1280px; margin:0 auto; padding:28px 22px 48px; }}
     header {{ display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end; justify-content:space-between;
       margin-bottom:22px; }}
-    h1 {{ margin:0; font-size:1.7rem; letter-spacing:-0.02em; }}
+    h1 {{ margin:0; font-size:1.7rem; letter-spacing:-0.02em; color:#0b1b34; }}
     h1 span {{ color:var(--accent); }}
-    h2 {{ margin:0 0 6px; font-size:1.02rem; font-weight:650; }}
+    h2 {{ margin:0 0 6px; font-size:1.02rem; font-weight:650; color:#12213d; }}
     .subtitle {{ color:var(--muted); margin:6px 0 0; font-size:.9rem; }}
     .pill {{ display:inline-flex; gap:8px; align-items:center; padding:7px 12px; border-radius:999px;
-      background:var(--panel); border:1px solid var(--grid); color:var(--muted); font-size:.8rem; }}
-    .panel {{ background:linear-gradient(180deg, var(--panel) 0%, var(--panel2) 100%);
+      background:#fff; border:1px solid var(--grid); color:var(--muted); font-size:.8rem;
+      box-shadow:0 2px 8px rgba(15,23,42,.04); }}
+    .panel {{ background:linear-gradient(180deg, #ffffff 0%, var(--panel2) 100%);
       border:1px solid var(--grid); border-radius:16px; padding:18px 18px 16px;
-      box-shadow:0 10px 30px rgba(2,6,23,.35); }}
+      box-shadow:0 10px 30px rgba(15,23,42,.06); }}
     .kpis {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:14px 0 18px; }}
-    .kpi {{ background:var(--panel); border:1px solid var(--grid); border-radius:14px; padding:14px 16px; }}
+    .kpi {{ background:#fff; border:1px solid var(--grid); border-radius:14px; padding:14px 16px;
+      box-shadow:0 4px 14px rgba(15,23,42,.04); }}
     .kpi span {{ display:block; color:var(--muted); font-size:.78rem; text-transform:uppercase;
       letter-spacing:.06em; }}
-    .kpi strong {{ display:block; font-size:1.55rem; margin-top:6px; font-variant-numeric:tabular-nums; }}
+    .kpi strong {{ display:block; font-size:1.55rem; margin-top:6px; font-variant-numeric:tabular-nums; color:#0b1b34; }}
     .kpi small {{ color:var(--muted); font-size:.75rem; }}
     .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:16px; margin-top:16px; }}
-    .card {{ background:var(--panel); border:1px solid var(--grid); border-radius:14px; padding:14px 16px; }}
+    .card {{ background:#fff; border:1px solid var(--grid); border-radius:14px; padding:14px 16px;
+      box-shadow:0 4px 14px rgba(15,23,42,.04); }}
     .card p.note {{ color:var(--muted); font-size:.8rem; margin:2px 0 8px; }}
     .chart {{ width:100%; height:auto; display:block; }}
     .axis {{ fill:var(--muted); font-size:10px; }}
     .empty {{ color:var(--muted); font-size:.88rem; padding:18px 0; text-align:center; }}
     .badge {{ display:inline-block; padding:4px 9px; border-radius:999px; font-size:.75rem; font-weight:700; }}
-    .badge.ok {{ background:rgba(52,211,153,.14); color:var(--green); border:1px solid rgba(52,211,153,.35); }}
-    .badge.warn {{ background:rgba(251,191,36,.14); color:var(--amber); border:1px solid rgba(251,191,36,.35); }}
-    .badge.alert {{ background:rgba(248,113,113,.15); color:var(--red); border:1px solid rgba(248,113,113,.4); }}
+    .badge.ok {{ background:#e8f8f1; color:#0b7a55; border:1px solid #b7ebd5; }}
+    .badge.warn {{ background:#fff6e5; color:#9a5b00; border:1px solid #f6d9a8; }}
+    .badge.alert {{ background:#fdecec; color:#b91c1c; border:1px solid #f7baba; }}
     .drift-head {{ display:flex; justify-content:space-between; gap:14px; align-items:flex-start; }}
     .muted {{ color:var(--muted); font-size:.85rem; }}
     .warn-text {{ color:var(--amber); }}
-    code {{ background:rgba(148,163,184,.12); padding:2px 6px; border-radius:6px; font-size:.82em; }}
+    code {{ background:#eef2f7; color:#1e293b; padding:2px 6px; border-radius:6px; font-size:.82em; }}
     table {{ width:100%; border-collapse:collapse; font-size:.86rem; }}
     th {{ text-align:left; color:var(--muted); font-weight:600; padding:10px 8px; border-bottom:1px solid var(--grid); }}
-    td {{ padding:9px 8px; border-bottom:1px solid rgba(36,50,77,.6); }}
+    td {{ padding:9px 8px; border-bottom:1px solid #edf1f7; }}
     tr:last-child td {{ border-bottom:none; }}
+    tbody tr:hover {{ background:#f8fbff; }}
     td.num {{ font-variant-numeric:tabular-nums; }}
     footer {{ color:var(--muted); font-size:.78rem; margin-top:20px; text-align:right; }}
     @media (max-width:700px) {{ .grid {{ grid-template-columns:1fr; }} }}
