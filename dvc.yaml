@@ -1,0 +1,71 @@
+# Pipeline DVC Random Forest - candidat v2 (le gel v1-freeze n'est jamais modifié).
+#
+# Le CSV brut data/raw/csic2010/csic_database.csv n'est pas versionné dans Git :
+# lancer `dvc pull` (ou fournir le CSV brut) avant `dvc repro`.
+#
+# Étapes :
+#   preprocess : CSIC brut -> data/processed_rf_v2/{train,val}.csv
+#   train_rf   : extraction des 39 features handcrafted -> entraînement RF ->
+#                seuil optimisé sur validation CSIC -> métriques/figures.
+#                L'évaluation Juice Shop reste hors pipeline (--eval-test explicite).
+stages:
+  preprocess:
+    desc: "Prépare CSIC (normalisation, filtre injection, split stratifié) dans un dossier candidat."
+    cmd: >-
+      python -m src.preprocessing.build_csic
+      --raw-csv data/raw/csic2010/csic_database.csv
+      --out-dir data/processed_rf_v2
+      --report-dir reports/rf_v2
+      --seed ${preprocess.seed}
+      --val-size ${preprocess.val_size}
+    deps:
+      - src/preprocessing/build_csic.py
+      - src/preprocessing/normalize.py
+      - data/raw/csic2010/csic_database.csv
+    params:
+      - preprocess.seed
+      - preprocess.val_size
+    outs:
+      - data/processed_rf_v2/train.csv
+      - data/processed_rf_v2/val.csv
+      - data/processed_rf_v2/csic_clean.csv
+      - reports/rf_v2/csic_removed_anomalies_sample.csv
+    metrics:
+      - reports/rf_v2/csic_preprocessing_summary.json:
+          cache: false
+
+  train_rf:
+    desc: "Features handcrafted + entraînement + seuil validation RF (sortie candidate, jamais le gel)."
+    cmd: >-
+      python -m src.models.random_forest
+      --data-dir data/processed_rf_v2
+      --report-dir reports/rf_v2
+      --output ${rf.output_path}
+      --n-estimators ${rf.n_estimators}
+      --min-samples-leaf ${rf.min_samples_leaf}
+      --min-samples-split ${rf.min_samples_split}
+      --max-features ${rf.max_features}
+      --random-state ${rf.random_state}
+      --n-jobs ${rf.n_jobs}
+    deps:
+      - src/models/random_forest.py
+      - src/features/handcrafted.py
+      - src/evaluation/metrics.py
+      - data/processed_rf_v2/train.csv
+      - data/processed_rf_v2/val.csv
+    params:
+      - rf.output_path
+      - rf.n_estimators
+      - rf.min_samples_leaf
+      - rf.min_samples_split
+      - rf.max_features
+      - rf.random_state
+      - rf.n_jobs
+    outs:
+      - ${rf.output_path}
+      - reports/rf_v2/rf_feature_importances.csv
+    metrics:
+      - reports/rf_v2/rf_val_metrics.json:
+          cache: false
+    plots:
+      - reports/rf_v2/figures/rf_val_confusion.png

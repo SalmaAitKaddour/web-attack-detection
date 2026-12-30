@@ -1,4 +1,5 @@
 .venv/
+.venv*/
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
@@ -13,19 +14,23 @@ data/juiceshop_lab/*
 !data/juiceshop_lab/.gitkeep
 models/*
 !models/.gitkeep
+!models/*.dvc
 mlruns/
+monitoring/logs/
+monitoring/dashboard.html
+monitoring/report.json
 *.pt
 *.pkl
 *.joblib
 *.log
-<<<<<<< HEAD
 !data/processed/
 data/processed/*
 !data/processed/train.csv
 !data/processed/val.csv
 !data/juiceshop_lab/test_v1.csv
-=======
+data/processed_rf_v2/
+models/candidates/
+reports/rf_v2/
 
 # suivi personnel des générateurs de trafic (M4 - Mouad)
 lab/generators/*.csv
->>>>>>> origin/main

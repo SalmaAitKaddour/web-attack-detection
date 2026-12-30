@@ -1,0 +1,19 @@
+# Alertmanager - routage des alertes Prometheus vers le récepteur local
+# alert-receiver (qui journalise dans monitoring/logs/alerts.jsonl).
+# Pour envoyer vers Slack/Discord/n8n, remplacer l'URL ci-dessous par le webhook
+# externe (ou ajouter un receiver et une route dédiée).
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ["alertname", "severity"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  receiver: webhook
+
+receivers:
+  - name: webhook
+    webhook_configs:
+      - url: "http://alert-receiver:5005/webhook"
+        send_resolved: true

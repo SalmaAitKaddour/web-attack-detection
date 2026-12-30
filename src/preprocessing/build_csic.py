@@ -19,6 +19,8 @@ Sorties : data/processed/csic_clean.csv   (tout le jeu nettoyé)
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -35,8 +37,36 @@ RAW_CSV = ROOT / "data" / "raw" / "csic2010" / "csic_database.csv"
 OUT_DIR = ROOT / "data" / "processed"
 REPORT_DIR = ROOT / "reports"
 
+# Empreintes des sorties gelées v1-freeze (voir reports/model_freeze.md).
+FROZEN_SHA256 = {
+    "train.csv": "C7F2EAC2FB08EA1AAC61CDD3C52E8395319C9C12D15B8722F8F1DFDEACA479E7",
+    "val.csv": "CE4ED7E77252B6FA2A4C62076EE486124A06399D36B275DBE6D8CC00EA6EB5B7",
+}
 
-def build(raw_csv: Path = RAW_CSV, out_dir: Path = OUT_DIR, report_dir: Path = REPORT_DIR) -> dict:
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest().upper()
+
+
+def build(
+    raw_csv: Path = RAW_CSV,
+    out_dir: Path = OUT_DIR,
+    report_dir: Path = REPORT_DIR,
+    allow_frozen_overwrite: bool = False,
+    seed: int = SEED,
+    val_size: float = VAL_SIZE,
+) -> dict:
+    for name, expected in FROZEN_SHA256.items():
+        target = Path(out_dir) / name
+        if target.is_file() and sha256_file(target) == expected and not allow_frozen_overwrite:
+            raise RuntimeError(
+                f"Refus d'écraser {target} : fichier gelé v1-freeze "
+                f"(SHA-256 {expected}). Utiliser --allow-frozen-overwrite pour une v2."
+            )
     out_dir.mkdir(parents=True, exist_ok=True)
     report_dir.mkdir(parents=True, exist_ok=True)
     summary: dict = {}
@@ -70,7 +100,7 @@ def build(raw_csv: Path = RAW_CSV, out_dir: Path = OUT_DIR, report_dir: Path = R
     summary["after_filter_rows"] = len(df)
 
     # échantillon (fixe) des anomalies écartées -> à relire à la main
-    removed.sample(n=min(100, len(removed)), random_state=SEED)[["text"]].to_csv(
+    removed.sample(n=min(100, len(removed)), random_state=seed)[["text"]].to_csv(
         report_dir / "csic_removed_anomalies_sample.csv", index=False
     )
 
@@ -87,9 +117,9 @@ def build(raw_csv: Path = RAW_CSV, out_dir: Path = OUT_DIR, report_dir: Path = R
     df = df[~conflict].copy()
 
     # ---- 5. Mélange + split stratifié ------------------------------------
-    df = df.sample(frac=1.0, random_state=SEED).reset_index(drop=True)
+    df = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
     train, val = train_test_split(
-        df, test_size=VAL_SIZE, stratify=df["label"], random_state=SEED, shuffle=True
+        df, test_size=val_size, stratify=df["label"], random_state=seed, shuffle=True
     )
 
     cols = ["text", "label"]
@@ -109,5 +139,24 @@ def build(raw_csv: Path = RAW_CSV, out_dir: Path = OUT_DIR, report_dir: Path = R
 
 
 if __name__ == "__main__":
-    for k, v in build().items():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--raw-csv", type=Path, default=RAW_CSV)
+    ap.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    ap.add_argument("--report-dir", type=Path, default=REPORT_DIR)
+    ap.add_argument("--seed", type=int, default=SEED, help="Graine du split (défaut : 42).")
+    ap.add_argument("--val-size", type=float, default=VAL_SIZE, help="Part validation (défaut : 0.20).")
+    ap.add_argument(
+        "--allow-frozen-overwrite",
+        action="store_true",
+        help="Autoriser l'écrasement de train.csv / val.csv gelés v1-freeze (v2 uniquement).",
+    )
+    args = ap.parse_args()
+    for k, v in build(
+        raw_csv=args.raw_csv,
+        out_dir=args.out_dir,
+        report_dir=args.report_dir,
+        allow_frozen_overwrite=args.allow_frozen_overwrite,
+        seed=args.seed,
+        val_size=args.val_size,
+    ).items():
         print(f"{k:35s} {v}")

@@ -1,0 +1,65 @@
+name: CI - Random Forest MLOps
+
+on:
+  push:
+    branches: [main, develop, feature/oussama-mlops]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-test.txt
+
+      - name: Vérifier les empreintes des artefacts gelés RF
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+
+          # Fichiers versionnés dans Git : toujours vérifiés.
+          # Modèle et données CSIC : suivis par DVC (absents d'un checkout nu).
+          expected_hashes = {
+              "data/juiceshop_lab/test_v1.csv": "e3d6b3b075a5f24693d0164bddaef1938e1b8a94a1deab451c55ede6450ec3b9",
+              "data/processed/train.csv": "c7f2eac2fb08ea1aac61cdd3c52e8395319c9c12d15b8722f8f1dfdeaca479e7",
+              "data/processed/val.csv": "ce4ed7e77252b6fa2a4c62076ee486124a06399d36b275dbe6d8cc00ea6eb5b7",
+              "models/random_forest.joblib": "bd3d56d3e7a2d11fd7e5dd73a9cee0672d68ecf2ab1ac6ca5133a8aada196d17",
+          }
+          for path_str, expected in expected_hashes.items():
+              path = Path(path_str)
+              if not path.exists():
+                  if path_str == "data/juiceshop_lab/test_v1.csv":
+                      raise SystemExit(f"Fichier gelé versionné manquant : {path_str}")
+                  print(f"SKIP {path_str} (non versionné Git ; récupérable via dvc pull)")
+                  continue
+              actual = hashlib.sha256(path.read_bytes()).hexdigest()
+              assert actual == expected, f"{path_str} : {actual} != {expected}"
+              print(f"OK {path_str}")
+
+          # Cohérence des constantes du gel entre le code, les tests et le rapport.
+          from serving.app.main import EXPECTED_RF_SHA256 as api_sha
+          from src.models.random_forest import FROZEN_RF_SHA256 as train_sha
+          assert api_sha == train_sha
+          assert api_sha.lower() in Path("reports/model_freeze.md").read_text(encoding="utf-8").lower()
+          print("Constantes du gel RF cohérentes :", api_sha)
+          PY
+
+      - name: Tests
+        run: pytest -q
+
+      - name: Vérifier le garde-fou de réentraînement RF
+        run: |
+          python -m src.models.random_forest --help > /dev/null
+          python -c 'from src.models.random_forest import FROZEN_RF_SHA256; assert len(FROZEN_RF_SHA256) == 64'

@@ -1,0 +1,6 @@
+# Dépendances minimales pour la CI / les tests locaux RF (pas de torch ni transformers).
+-r serving/requirements.txt
+scipy==1.15.3
+pandas==2.2.3
+pytest==9.2.0
+httpx2==2.18.1

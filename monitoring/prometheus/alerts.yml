@@ -1,0 +1,71 @@
+# Règles d'alerte Prometheus pour le Random Forest gelé v1-freeze.
+groups:
+  - name: web-attack-rf
+    rules:
+      - alert: WebAttackApiDown
+        expr: up{job="web-attack-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API Random Forest indisponible"
+          description: "Prometheus ne parvient plus à scraper /metrics de l'API (job web-attack-api)."
+
+      - alert: WebAttackExporterDown
+        expr: up{job="web-attack-monitoring"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Exportateur de monitoring indisponible"
+          description: "Le service exporter (dérive PSI/KS et feedback) n'est plus joignable."
+
+      - alert: WebAttackModelDriftCritical
+        expr: web_attack_drift_status{status="alert"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Dérive critique des scores (PSI/KS)"
+          description: "Le statut de dérive du modèle gelé est « alert » (PSI >= 0,25 ou KS >= 0,20)."
+
+      - alert: WebAttackModelDriftWarning
+        expr: web_attack_drift_status{status="warn"} == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dérive modérée des scores (PSI/KS)"
+          description: "Le statut de dérive du modèle gelé est « warn » (PSI >= 0,10 ou KS >= 0,10)."
+
+      - alert: WebAttackHighErrorRate
+        expr: >-
+          sum(rate(web_attack_http_requests_total{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(web_attack_http_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Taux d'erreurs HTTP 5xx supérieur à 5 %"
+          description: "Plus de 5 % des requêtes HTTP de l'API échouent en 5xx sur 5 minutes."
+
+      - alert: WebAttackHighLatencyP95
+        expr: >-
+          histogram_quantile(0.95,
+            sum(rate(web_attack_http_request_duration_seconds_bucket{path=~"/predict|/predict/batch"}[5m])) by (le)
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latence P95 des prédictions supérieure à 1 s"
+          description: "La latence P95 de /predict et /predict/batch dépasse 1 seconde pendant 5 minutes."
+
+      - alert: WebAttackLowFeedbackF1
+        expr: web_attack_feedback_matched >= 20 and web_attack_feedback_f1 < 0.6
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "F1 terrain inférieur à 0,60"
+          description: "Avec au moins 20 labels terrain appariés, le F1 mesuré en production est inférieur à 0,60."
