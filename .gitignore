@@ -31,3 +31,6 @@ data/processed/*
 data/processed_rf_v2/
 models/candidates/
 reports/rf_v2/
+
+# suivi personnel des générateurs de trafic (M4 - Mouad)
+lab/generators/*.csv
