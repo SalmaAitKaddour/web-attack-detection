@@ -18,6 +18,14 @@ mlruns/
 *.pkl
 *.joblib
 *.log
+<<<<<<< HEAD
+!data/processed/
+data/processed/*
+!data/processed/train.csv
+!data/processed/val.csv
+!data/juiceshop_lab/test_v1.csv
+=======
 
 # suivi personnel des générateurs de trafic (M4 - Mouad)
 lab/generators/*.csv
+>>>>>>> origin/main

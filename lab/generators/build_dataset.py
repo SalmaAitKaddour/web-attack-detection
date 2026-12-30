@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 LOG_GLOB = "lab/juice_shop/logs/*.log"
 OUT = "data/juiceshop_lab/raw_labeled.csv"
-EXCLUDED_RUNS = ["test", "268ee2", "f28eec"]
+EXCLUDED_RUNS = ["test", "268ee2", "f28eec", "m4_test"]
 FIELDS = ["id", "method", "path", "params", "body", "label", "scenario",
           "run", "status", "source"]
 
